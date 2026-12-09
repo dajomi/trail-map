@@ -1,0 +1,16 @@
+{
+  "type": "raster-dem",
+  "tiles": [
+    "./tiles/{z}/{x}/{y}.png"
+  ],
+  "minzoom": 10,
+  "maxzoom": 16,
+  "bounds": [
+    126.92510893816497,
+    37.583461873276576,
+    127.0447757885576,
+    37.75153639781387
+  ],
+  "tileSize": 256,
+  "encoding": "mapbox"
+}

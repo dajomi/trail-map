@@ -5,6 +5,7 @@ out/
 .idea/
 docs/
 deploy/
+!deploy/terrain/
 *.md
 
 # 비밀값은 이미지에 넣지 않고 호스팅 환경 변수로 전달한다.
