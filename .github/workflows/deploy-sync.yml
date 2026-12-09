@@ -1,0 +1,81 @@
+# 개인 시연 배포용. 팀 저장소 develop을 배포 브랜치에 합치고, 검증을 통과하면 푸시한다.
+# 푸시가 들어가면 Cloudflare(프론트)와 Render(백엔드)가 각각 다시 배포한다.
+name: deploy-sync
+
+on:
+  schedule:
+    - cron: "0 21 * * *" # 매일 06:00 KST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_URL: https://github.com/All4Land-6-team/trail-map.git
+  UPSTREAM_BRANCH: develop
+  DEPLOY_BRANCH: deploy/personal-demo
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_BRANCH }}
+          fetch-depth: 0
+
+      - name: 팀 develop 병합
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch "$UPSTREAM_URL" "$UPSTREAM_BRANCH"
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "새 변경 없음"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # 충돌하면 여기서 실패하고 푸시하지 않는다. 배포판은 이전 버전 그대로 남는다.
+          git merge --no-edit -m "chore: 팀 develop 반영" FETCH_HEAD
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.merge.outputs.changed == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 프론트 테스트·빌드
+        if: steps.merge.outputs.changed == 'true'
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          for script in $(node -e "console.log(Object.keys(require('./package.json').scripts).filter(name => name.startsWith('test:')).join(' '))"); do
+            echo "::group::$script"
+            npm run -s "$script"
+            echo "::endgroup::"
+          done
+          npm run build
+
+      - uses: actions/setup-java@v4
+        if: steps.merge.outputs.changed == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: 백엔드 빌드
+        if: steps.merge.outputs.changed == 'true'
+        working-directory: backend
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon bootJar -x test
+
+      - name: 배포 브랜치에 푸시
+        if: steps.merge.outputs.changed == 'true'
+        run: git push origin "HEAD:$DEPLOY_BRANCH"
